@@ -13,6 +13,7 @@
   <a href="https://arxiv.org/abs/2607.21585"><img alt="arXiv 2607.21585" src="https://img.shields.io/badge/arXiv-2607.21585-b31b1b?logo=arxiv"></a>
   <a href="https://www.alphaxiv.org/abs/2607.21585"><img alt="alphaXiv" src="https://img.shields.io/badge/alphaXiv-Paper-5b55cc"></a>
   <a href="https://sophtang.github.io/expanding-flow-maps/"><img alt="Project Page" src="https://img.shields.io/badge/Project-Page-555?logo=github"></a>
+  <a href="https://huggingface.co/sophtang/ExpandingFlowMaps"><img alt="Hugging Face Checkpoints" src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Checkpoints-ffcc4d"></a>
 </p>
 
 <p align="center">
@@ -230,7 +231,12 @@ To calibrate directly from the archived 12,500-update base, pass `--training-che
 
 ## Pretrained Checkpoints
 
-Place the four EFlow and EFM Lightning checkpoints in `checkpoints/` for language replay. The EFlow checkpoints also serve as frozen teachers for EFM training.
+Place the four EFlow and EFM Lightning checkpoints in `checkpoints/` for language replay. The EFlow checkpoints also serve as frozen teachers for EFM training. [Hugging Face checkpoints](https://huggingface.co/sophtang/ExpandingFlowMaps)
+
+```bash
+hf download sophtang/ExpandingFlowMaps --include "*.ckpt" "SHA256SUMS" --local-dir checkpoints
+(cd checkpoints && sha256sum -c SHA256SUMS)
+```
 
 | Dataset | Model | Checkpoint |Gen-PPL (entropy) |
 | --- | --- | --- | ---: |
