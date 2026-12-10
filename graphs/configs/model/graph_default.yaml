@@ -1,0 +1,15 @@
+# GraphTransformer architecture (DeFoG defaults for QM9)
+n_layers: 9
+dx: 256
+de: 64
+dy: 64
+n_heads: 8
+dim_ffX: 256
+dim_ffE: 128
+dim_ffy: 128
+rrwp_steps: 12
+
+# Hidden MLP dims for input projection
+mlp_X: 256
+mlp_E: 128
+mlp_y: 128

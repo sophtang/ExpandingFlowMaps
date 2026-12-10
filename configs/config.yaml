@@ -1,0 +1,135 @@
+defaults:
+  - _self_
+  - /callbacks: [checkpoint_every_n_steps, checkpoint_monitor, learning_rate_monitor]
+  - /data: openwebtext
+  - /model: small
+  - /strategy: ddp
+  - /noise: log-linear
+  - /lr_scheduler: constant_warmup
+  - /prior: none
+  - /algo: eflow
+
+mode: train  # train / ppl_eval / sample_eval
+
+seed: 1
+
+loader:
+  global_batch_size: 256
+  eval_global_batch_size: ${.global_batch_size}
+  batch_size: ${div_up:${.global_batch_size}, ${eval:${trainer.devices} * ${trainer.num_nodes}}}
+  eval_batch_size: ${div_up:${.eval_global_batch_size}, ${eval:${trainer.devices} * ${trainer.num_nodes}}}
+  num_workers: 4
+  pin_memory: True
+
+sampling:
+  predictor: ancestral
+  steps: [64]
+  noise_removal: ancestral
+  use_float64: True
+  use_gumbel_argmax: False
+  p_nucleus: 1.0
+  num_sample_batches: 1
+  num_sample_log: 2
+  semi_ar: False
+  stride_length: 1
+  num_strides: 1
+  temperature: 1.0
+  solver: euler
+  gamma: 0.0
+  fixed_length: False  # Start with all positions active.
+  legacy_uniform_grid: False  # Use a uniform grid over [0, 1].
+  length_draw: mean  # mean | quantile (adaptive inverse CDF) | initial (one learned EFM length)
+  joint_insert: False  # binomial count to the target length, multinomial over gaps
+  shared_insertion_propensity: null  # fitted [alpha, beta] for direct-count EFM
+  shared_insertion_time_power: 1.0  # power applied to the insertion CDF under a shared propensity
+  efm_growth_grid_fraction: null  # optional fraction of sampling intervals reserved for EFM growth
+  commit: False  # commit sampled tokens as sigma=0 clean context along the trajectory
+  commit_order: random  # random | confidence (most confident positions commit first)
+  # Each refinement round keeps committed tokens and re-noises the rest.
+  refinement_rounds: 0
+  # Nonpositive thresholds commit a fraction of positions by confidence.
+  refinement_threshold: 0.9
+  # draw committed tokens from the posterior instead of taking its argmax
+  refinement_sample: False
+  # >0 selects the gibbs refiner: re-noise this fraction of positions per round
+  # and re-predict them against the rest presented as clean one-hot context.
+  refinement_mask_frac: 0.0
+
+training:
+  loss_type: flow
+  pred_type: x0
+  ema: 0.9999
+  antithetic_sampling: True
+  importance_sampling: False
+  sampling_eps: 1e-3
+  change_of_variables: False
+  loss_precision: 'bf16'
+  finetune_path: ''
+  pretrained_flm_path: ''  # flm fixed-length ckpt for warm-starting ExpandingDiT
+  pretrained_eflow_path: ''  # expanding flow ckpt for warm-starting ExpandingDiT (req'd for spherical: carries sphere_embed)
+  not_sampling_t: False
+  load_ema: False
+  t_curriculum_steps: 100000
+  t_curriculum_min: 0.00
+  t_curriculum_max: 1.00
+
+eval:
+  checkpoint_path: ''
+  disable_ema: False
+  ema_decay: null
+  compute_generative_perplexity: False
+  perplexity_batch_size: 8
+  compute_perplexity_on_sanity: False
+  gen_ppl_eval_model_name_or_path: gpt2-large
+  eval_model_name: gpt2-large
+  generate_samples: True
+  generated_samples_path: ${cwd:}/samples.json
+  gen_ppl_in_val: True
+  gen_ppl_val_batches: 1
+  gen_ppl_batch_size: 4
+  val_gen_ppl_model: gpt2  # lighter model used during training val
+
+optim:
+  weight_decay: 0
+  lr: 3e-4
+  beta1: 0.9
+  beta2: 0.999
+  eps: 1e-8
+  ln_tune: none
+
+trainer:
+  _target_: lightning.Trainer
+  accelerator: cuda
+  num_nodes: 1
+  devices: ${device_count:}
+  accumulate_grad_batches: ${div_up:${loader.global_batch_size}, ${eval:${trainer.devices} * ${loader.batch_size} * ${trainer.num_nodes}}}
+  gradient_clip_val: 1.0
+  precision: 'bf16'
+  num_sanity_val_steps: 2
+  max_steps: 500_000
+  log_every_n_steps: 100
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  val_check_interval: 5000
+
+wandb:
+  project: expanding-flow-maps
+  notes: Expanding Flow Maps for language
+  group: null
+  job_type: null
+  name: null
+  id: ${.name}_${seed}
+  tags:
+    - ${data.train}
+    - ${algo.name}
+
+hydra:
+  run:
+    dir: ./outputs/${data.train}/${now:%Y.%m.%d}/${now:%H%M%S}
+  job:
+    chdir: true
+
+checkpointing:
+  save_dir: ${cwd:}
+  resume_from_ckpt: false
+  resume_ckpt_path: ${.save_dir}/checkpoints/last.ckpt

@@ -1,0 +1,144 @@
+# efm: flow map language model (student — one-step generation)
+# self-distills from the eflow teacher via psd or lsd with per-position noise
+
+name: efm
+backbone: dit
+parameterization: mean
+time_conditioning: True
+T: 0
+subs_masking: False
+causal_attention: False
+t_max: 1.0
+t_min: 0.0
+double_temb: True
+learnable_loss_weighting: False
+
+# mixing coefficient of the interpolant (path geometry), independent of the
+# tau<->t noise reparam. 'linear' runs the existing straight-line
+# lerp untouched; other values remap the per-position mixing via a cubic spline
+#   'linear' | 'cosine' | 'argmax' | 'argmax_linear' | 'argmax_quadratic'
+# non-linear values require interpolant=linear and distillation_method != ESD
+mixing_schedule: argmax_quadratic
+interp_mixing_alpha: 0.5    # argmax_linear only: w*argmax + (1-w)*t blend weight
+argmax_quadratic_eps: 0.05  # argmax_quadratic only: boundary patch width
+# global tau<->t noise reparam (flm luts). 'auto' = on only for
+# mixing_schedule=linear: a non-linear beta already linearizes per-position
+# argmax recovery in local time, so stacking the global warp on top
+# double-concentrates commitment. true/false force it. ckpts trained before
+# this knob used the warp unconditionally; the sample_eval load guard forces
+# eval to match the trained convention.
+time_reparam: auto
+
+# per-position insertion schedule
+insertion_schedule: cosine   # 'linear', 'cosine', 'geometric'
+schedule_min: 1e-4           # min_val for schedule
+schedule_max: 1.0            # max_val for schedule
+insert_end: 1.0              # bound insertions to [0, insert_end]; (insert_end, 1] is pure denoising
+noise_scale: 1.0             # scale of gaussian noise for interpolation
+pad_token: 0                # pad token id (set to tokenizer pad_id)
+
+# Assign sampled insertion times by random order, importance, or position.
+insertion_order_mode: random   # 'random' | 'importance' | 'positional'
+importance_path: ''            # (vocab_size,) .pt of per-token importance; required for 'importance'
+importance_descending: true    # true: most-important first (content/skeleton-first); false: easy/frequent-first
+ar_noise: 0.0                  # 'positional' only: jitter on the position rank (0 = strict l2r, large -> 'random')
+
+# special-token anchoring: keep bos/eos from being deleted by the interpolant.
+#   'none'    — disabled (default)
+#   'present' — always-active (τ=0) but follows the noise schedule
+#   'clean'   — pinned to one-hot for the whole trajectory (local_time=1, σ=0)
+anchor_special_mode: none
+# Null uses tokenizer defaults. Override IDs to keep anchors at fixed prefix positions.
+anchor_token_ids: null
+
+# learned insertion head
+learned_insertion: true      # enable per-position insertion prediction
+# With learned insertion, use the predicted length as the insertion budget.
+length_head: false
+learn_initial_length: false  # supervise the length head at the empty source state
+length_loss_weight: 1.0
+insertion_loss_weight: 1.0   # weight for insertion bce loss
+detach_insertion_head: false # stop-gradient backbone features into the head
+# Use scheduled insertion and detach the insertion head during warmup.
+insertion_head_warmup_steps: 0
+# Initial gap rate. Null uses random initialization.
+insertion_head_init_rate: null
+# Insertion-head learning rate relative to the backbone.
+insertion_head_lr_mult: 1.0
+# (#5) upweight nonzero-count gaps in the rate/integrated insertion loss to
+# counter the zero-target collapse. 1.0 = uniform (unchanged)
+insertion_loss_pos_weight: 1.0
+# integrated-count supervision. false (default): head predicts a per-gap rate
+# λ_g at s; sampling eulers poisson(λ·rs(t)·dt) (first-order, mismatched at
+# large jumps). true: off-diagonal samples supervise the integrated count
+# μ_g = #{τ_p ∈ (s, t]} and sampling consumes it directly as poisson(μ_g);
+# diagonal samples fall back to rate mode
+integrated_insertion: false
+
+# insertion-head parameterization; off-diagonal samples supervised per mode:
+#   'rate'              — per-time rate λ_g at s (default; = integrated_insertion=false)
+#   'integrated'        — predict μ_g over (s, t] directly (= integrated_insertion=true)
+#   'distribution'      — predict π_g = softmax over L+1 gaps; schedule gives the
+#                         total M(s,t)=L·(a(t)−a(s)), loss is weighted ce, sampling
+#                         poisson(M·π_g) so per-step inserts match the schedule
+#   'conditioned_count' — predict μ_g but condition the head on M(s,t); same loss
+#                         as 'integrated', sampling poisson(μ_g)
+# unset → 'integrated' if integrated_insertion else 'rate'
+insertion_head_mode: rate
+# interval law for the distribution head's sampler (sampling-only):
+#   'poisson'  — legacy poisson(m_step·π), unconditional total m_step=L·Δa
+#   'binomial' — exact conditional interval law binomial(L−n, Δa/(1−a)·π_g)
+insertion_interval_law: poisson
+
+# learned insertion prior (context-conditioned v-space mean shift). when true, a
+# lightweight content head reads the shared pre-output hidden states and predicts a
+# per-gap v-dim soft-token prior mu_V; freshly inserted positions are seeded
+# z = mu_V + insert_prior_sigma * noise_scale * eps instead of pure gaussian noise, so
+# an under-denoised readout defaults to a context-plausible token rather than [CLS].
+# supervised by ce(mu_V, x1) on present positions, weight insert_prior_loss_weight.
+# false => exact current behaviour (no head built, no loss, fresh = pure noise).
+learned_insert_prior: false
+insert_prior_loss_weight: 1.0    # weight of the ce(mu_V, x1) content-prior aux loss
+insert_prior_sigma: 1.0          # residual noise scale on the seeded source (1.0 = full)
+insert_prior_detach: true        # detach mu_V when seeding the source (train head via aux loss only)
+insert_prior_warmup_steps: 2000  # detach head grads from backbone for this many steps
+
+# flow map distillation
+diagonal_fraction: 0.75          # fraction of batch for diagonal (fm) loss
+offdiagonal_sampling: uniform_diff  # 'uniform_diff' or 'uniform_st'
+set_midpoint: midpoint           # 'midpoint' or 'random_midpoint'
+boundary_prob: 32                # 1/boundary_prob fraction for s=0,t=1 pairs
+distillation_method: PSD         # psd (path) or lsd (local) self-distillation
+entmax_temp_lsd: 2.0             # entmax temperature (lsd only)
+backprop_entmax_temp_lsd: False
+use_mse_loss_psd: False
+rescale_offdiag_loss_psd: False
+use_ema_for_psd_target: False
+use_teacher_for_D_t_lsd: False
+
+# gradient surgery (pcgrad, psd only): prioritize the diagonal-loss gradient
+# and project out the conflicting component of the distillation-loss gradient.
+# uses manual optimization; set trainer.gradient_clip_val=0 when enabling.
+gradient_surgery: False
+gradient_surgery_clip: 1.0       # manual grad-norm clip when surgery is on
+gradient_surgery_accum: 1        # in-loop grad accumulation (manual opt)
+
+# adaptive kl loss weighting (paper eqs 44-46): multiply each forward-ce
+# distillation term by detached w = (||q-p||^2 + c)^-r. rescales the student
+# logit gradient without changing the optimum. off by default
+adaptive_kl_weighting: False
+adaptive_kl_c: 1e-6
+adaptive_kl_r: 0.5
+
+# Temperature for the teacher distribution on diagonal samples.
+teacher_temperature: 1.0
+
+initialize_student_from_teacher: True
+teacher_path: ''                 # path to eflow checkpoint
+teacher_time_reparam: true       # false for a eflow teacher trained without time_reparam
+
+# For a linear interpolant, condition on clean active tokens sampled at a per-example rate.
+clean_context_fraction: 0.0
+
+# Condition each position on its local time through adaptive layer normalization.
+per_position_adaln: false

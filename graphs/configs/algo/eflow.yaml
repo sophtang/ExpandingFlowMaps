@@ -1,0 +1,50 @@
+# Expanding graph models: Standard flow matching on graphs (teacher)
+# Endpoint reconstruction CE loss.
+name: eflow
+
+# Dataset specification
+num_atom_types: 4          # C, N, O, F (no-H QM9)
+num_edge_types: 5          # no-bond, single, double, triple, aromatic
+max_n_nodes: 9
+atom_decoder: ["C", "N", "O", "F"]
+node_dist:
+  - 0          # 0 nodes
+  - 2.293e-05  # 1
+  - 3.822e-05  # 2
+  - 6.879e-05  # 3
+  - 2.370e-04  # 4
+  - 9.707e-04  # 5
+  - 4.647e-03  # 6
+  - 2.399e-02  # 7
+  - 1.367e-01  # 8
+  - 8.334e-01  # 9
+
+# Gumbel-Softmax interpolant
+max_temp: 10.0
+decay: 1.0
+flow_temp: 1.0
+label_smoothing: 0.0
+lambda_E: 5.0     # edge loss weight (DeFoG default)
+
+# Time scheduling
+t_min: 0.0
+t_max: 1.0
+
+# Per-node insertion schedule
+# The square-root schedule gives the empty graph a positive initial insertion hazard.
+insertion_schedule: polynomial
+schedule_exp: 0.5
+# confine all insertion to [0, insert_end] of the trajectory; the tail
+# t >= insert_end is pure denoising. 1.0 = insertion across the whole
+# trajectory (old behavior), -> 0 collapses toward fixed-size denoising
+insert_end: 1.0
+schedule_min: 1e-4
+schedule_max: 1.0
+compact_augmentation: true
+
+# Learned node insertion head
+learned_insertion: true
+insertion_loss_weight: 1.0
+# detach trunk hidden states before the insertion head so its loss can't
+# reshape the generation-relevant features (head learns placement only)
+stop_insertion_head_gradient: false

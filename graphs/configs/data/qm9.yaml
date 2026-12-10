@@ -1,0 +1,5 @@
+# QM9 graph dataset
+name: qm9
+data_root: data_cache/qm9
+remove_h: True
+aromatic: True

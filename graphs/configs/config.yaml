@@ -1,0 +1,90 @@
+defaults:
+  - _self_
+  - /algo: eflow
+  - /model: graph_default
+  - /data: qm9
+
+mode: train
+seed: 42
+
+# Data loading
+loader:
+  batch_size: 1024
+  eval_batch_size: 1024
+  num_workers: 4
+  pin_memory: True
+
+# Sampling
+sampling:
+  steps: [500]
+  eval_steps: [128, 256, 500]
+  num_samples: 10000
+  gen_batch_size: 512
+  # Split one-step growth into substeps of equal insertion CDF mass.
+  insert_substeps: 0
+  force_insert_substeps: false
+  # Lower bound on the first denoising source time.
+  t_denoise_min: 0.0
+  legacy_uniform_grid: false
+  # Optional final clean-time readout for multi-step sampling.
+  noise_removal: false
+  # Exclude the padding class from atom decoding.
+  suppress_no_atom_logit: true
+  # binomial_2t uses the conditional CDF increment. Pair it with algo.two_time_insertion.
+  insertion_interval_law: poisson
+
+# Training
+training:
+  ema: 0.9999
+  antithetic_sampling: True
+  sampling_eps: 1e-3
+
+# Optimizer
+optim:
+  lr: 1e-4
+  weight_decay: 1e-12
+
+# LR scheduler
+lr_scheduler:
+  _target_: transformers.get_constant_schedule_with_warmup
+  num_warmup_steps: 1000
+
+# Trainer
+trainer:
+  _target_: lightning.Trainer
+  accelerator: gpu
+  devices: 1
+  num_nodes: 1
+  precision: bf16-mixed
+  gradient_clip_val: 1.0
+  max_steps: 200000
+  log_every_n_steps: 50
+  check_val_every_n_epoch: null
+  val_check_interval: 500
+  num_sanity_val_steps: 0
+  limit_val_batches: 20
+
+# Strategy
+strategy:
+  _target_: lightning.pytorch.strategies.DDPStrategy
+  find_unused_parameters: true
+
+# Evaluation
+eval:
+  eval_every_n_steps: 5000
+  num_gen_samples: 10000
+  gen_batch_size: 512
+
+# Checkpointing
+checkpointing:
+  save_dir: ${cwd:}
+  resume_from_ckpt: false
+  resume_ckpt_path: ${.save_dir}/checkpoints/last.ckpt
+
+# W&B
+wandb:
+  project: dmfm
+  group: null
+  name: null
+  id: null
+  tags:

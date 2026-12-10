@@ -1,0 +1,82 @@
+# Expanding graph models: Flow map on graphs (student — PSD self-distillation)
+name: efm
+
+# Dataset specification
+num_atom_types: 4
+num_edge_types: 5
+max_n_nodes: 9
+atom_decoder: ["C", "N", "O", "F"]
+node_dist:
+  - 0
+  - 2.293e-05
+  - 3.822e-05
+  - 6.879e-05
+  - 2.370e-04
+  - 9.707e-04
+  - 4.647e-03
+  - 2.399e-02
+  - 1.367e-01
+  - 8.334e-01
+
+# Gumbel-Softmax interpolant
+max_temp: 10.0
+decay: 1.0
+flow_temp: 1.0
+label_smoothing: 0.0
+lambda_E: 5.0
+
+# Time scheduling
+t_min: 0.0
+t_max: 1.0
+
+# Per-node insertion schedule (match teacher)
+# See eflow.yaml for the cosine→polynomial rationale.
+insertion_schedule: polynomial
+schedule_exp: 0.5
+# confine all insertion to [0, insert_end] of the trajectory; the tail
+# t >= insert_end is pure denoising. 1.0 = insertion across the whole
+# trajectory (old behavior), -> 0 collapses toward fixed-size denoising
+insert_end: 1.0
+schedule_min: 1e-4
+schedule_max: 1.0
+compact_augmentation: true
+
+# Learned node insertion head
+learned_insertion: true
+insertion_loss_weight: 1.0
+# detach trunk hidden states before the insertion head so its loss can't
+# reshape the generation-relevant features (head learns placement only)
+stop_insertion_head_gradient: false
+# bias every gap's initial softplus rate to this constant (null = default
+# init). counters the sparse-target elbo collapsing the head to ~0.
+insertion_head_init_rate: null
+# upweight nonzero-count gaps in the insertion elbo (1.0 = no-op).
+insertion_loss_pos_weight: 1.0
+
+# Fixed-length mixing
+# per-sample bernoulli fraction trained with all nodes present from t~0
+# (no insertion), keeping the denoiser marginal broad. 0.0 = pure insertion.
+fixed_length_fraction: 0.0
+
+# Flow map distillation
+diagonal_fraction: 0.75
+use_ema_for_psd_target: False
+
+# adaptive kl loss weighting (paper eqs 44-46): multiply each node/edge
+# forward-ce distillation term by detached w = (||q-p||^2 + c)^-r. off by default
+adaptive_kl_weighting: False
+adaptive_kl_c: 1e-6
+adaptive_kl_r: 0.5
+
+initialize_student_from_teacher: True
+teacher_path: ''           # path to GraphFlowMatching checkpoint
+
+# Boundary corner sampling
+# Fraction (1/boundary_prob) of the off-diagonal block pinned to the
+# one-step corner (s in (0, boundary_s_max], t=1) so the one-step map
+# D_{0->1} and the insertion head's 0->1 length prediction are trained
+# directly. s uses a narrow band near 0 rather than exactly 0: at s=0 the
+# per-node insertion corruption leaves zero active nodes and the masked
+# denoiser loss would be empty. Set boundary_prob<=0 to disable.
+boundary_prob: 32
+boundary_s_max: 0.05

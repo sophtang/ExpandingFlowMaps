@@ -1,0 +1,78 @@
+# eflow: flow language model (teacher — standard flow matching)
+# per-position local time: each position has its own noise level
+
+name: eflow
+backbone: dit
+parameterization: mean
+time_conditioning: True
+T: 0
+subs_masking: False
+causal_attention: False
+t_max: 1.0
+t_min: 0.0
+double_temb: False
+learnable_loss_weighting: False
+
+# interpolant geometry between noise and clean data
+#   'linear'    — V-dim one-hot, straight-line lerp of gaussian<->one-hot (default)
+#   'spherical' — d-dim unit-sphere embeddings, geodesic slerp (s-flm style)
+interpolant: linear
+slerp_eps: 1.0e-6            # numerical floor for the spherical slerp/exp/log maps
+sphere_init: ngpt           # sphere_embed init: 'ngpt' (std=1/sqrt(d)) or 'random' (std=0.02)
+
+# mixing coefficient of the interpolant (path geometry), independent of the
+# tau<->t noise reparam. 'linear' (default) runs the existing straight-line
+# lerp untouched; other values remap the per-position mixing via a cubic spline
+#   'linear' | 'cosine' | 'argmax' | 'argmax_linear' | 'argmax_quadratic'
+# non-linear values require interpolant=linear (not spherical)
+mixing_schedule: linear
+# global tau<->t warp; see efm.yaml. key must exist here too: the sample_eval
+# time_reparam load guard writes algo.time_reparam on eflow evals as well
+time_reparam: auto
+interp_mixing_alpha: 0.5    # argmax_linear only: w*argmax + (1-w)*t blend weight
+argmax_quadratic_eps: 0.05  # argmax_quadratic only: boundary patch width
+
+# per-position insertion schedule
+insertion_schedule: cosine   # 'linear', 'cosine', 'geometric'
+schedule_min: 1e-4           # min_val for schedule
+schedule_max: 1.0            # max_val for schedule
+insert_end: 1.0              # bound insertions to [0, insert_end]; (insert_end, 1] is pure denoising
+fixed_length_fraction: 0.0   # fraction of samples trained fixed-length (all tau~0, no insertion = fmlm); mixes broad joint-denoising into insertion training
+tau_rescale_min: 1.0         # off-schedule states: per-sample tau -> c*tau, c ~ U(this, 1). breaks K = N*a(t) so the insertion head cannot invert the schedule. 1.0 = off
+rate_scale_max: 0.0          # sampler-only cap on the insertion hazard rate_scale_factor(t) (cosine diverges at insert_end). 0 = uncapped
+noise_scale: 1.0             # scale of gaussian noise for interpolation
+pad_token: 0                # pad token id (set to tokenizer pad_id)
+
+# Assign sampled insertion times by random order, importance, or position.
+insertion_order_mode: random   # 'random' | 'importance' | 'positional'
+importance_path: ''            # (vocab_size,) .pt of per-token importance; required for 'importance'
+importance_descending: true    # true: most-important first; false: easy/frequent-first
+ar_noise: 0.0                  # 'positional' only: jitter on the position rank (0 = strict l2r, large -> 'random')
+
+# special-token anchoring: keep bos/eos from being deleted by the interpolant.
+#   'none'    — disabled (default)
+#   'present' — always-active (τ=0) but follows the noise schedule
+#   'clean'   — pinned to one-hot for the whole trajectory (local_time=1, σ=0)
+anchor_special_mode: none
+
+# discrete active/inactive embedding: learned per-position embedding indexed
+# by active_mask, added on top of the noise_level embedding to give a hard
+# read of "this slot is real". zero-init so an untrained head is a no-op
+use_active_embed: false
+
+# learned insertion head
+learned_insertion: true      # enable per-position insertion prediction
+# With learned insertion, use the predicted length as the insertion budget.
+length_head: false
+length_loss_weight: 1.0
+insertion_loss_weight: 1.0   # weight for insertion bce loss
+# eflow teacher is diagonal-only and never passes t_target, so this flag is a
+# no-op here; kept for config-shape consistency with the efm student
+integrated_insertion: false
+
+# For a linear interpolant, condition on clean active tokens sampled at a per-example rate.
+clean_context_fraction: 0.0
+clean_context_beta: 0.0  # >0: clean fraction ~ frac * Beta(a, a) instead of uniform
+
+# Condition each position on its local time through adaptive layer normalization.
+per_position_adaln: false

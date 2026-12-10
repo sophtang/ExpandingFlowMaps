@@ -1,0 +1,4 @@
+-r requirements.txt
+torch-geometric==2.7.0
+rdkit==2023.9.6
+fcd==1.2.2

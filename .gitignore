@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+data_cache/
+outputs/
+lightning_logs/
+wandb/
+/checkpoints/*
+*.ckpt
+*.ckpt.part
+
+!/graphs/configs/data/

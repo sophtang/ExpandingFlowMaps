@@ -1,0 +1,17 @@
+Expanding Flow Maps
+
+The FLM and FMLM reference implementation under flm/ and the shared
+configuration groups under configs/ are adapted from the Apache-2.0
+Flow Map Language Models repository by Chanhyuk Lee, Jaehoon Yoo,
+Manan Agarwal, Sheel Shah, Jerry Huang, Aditi Raghunathan,
+Seunghoon Hong, Nicholas M. Boffi, and Jinwoo Kim.
+https://github.com/david3684/flm
+Upstream copyright notice: Copyright 2025 Subham Sekhar Sahoo.
+
+The OpenWebText preprocessing follows the recursive paragraph split
+described in Any-Order Flexible Length Masked Diffusion (FlexMDM).
+https://flexmdm.github.io/
+
+The molecular graph Transformer and its supporting modules under
+graphs/defog/ are adapted from DeFoG by Manuel Madeira and Yiming Qin.
+See graphs/defog/LICENSE for the MIT license.

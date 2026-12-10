@@ -1,0 +1,8 @@
+train: openwebtext-paragraph-train
+valid: openwebtext-paragraph-valid
+tokenizer_name_or_path: gpt2
+cache_dir: ./data_cache
+wrap: false
+streaming: false
+insert_train_eos: true
+insert_valid_eos: true
